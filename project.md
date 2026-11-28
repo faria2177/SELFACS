@@ -116,6 +116,7 @@ SELFACS হলো Android Code Studio-ভিত্তিক Android IDE। ম�
 - [x] "Check all AI providers" (AI settings): সব configured provider ও প্রতিটা model সমান্তরালে পরীক্ষা, ✅/❌ ও সময়, ব্যর্থ model সরানো; ফল মনে রাখা হয়।
 - [x] Auto-switch default চালু; ব্যর্থ হলে বাকি সব provider একে একে (সম্প্রতি কাজ করা আগে, ৩০ মিনিটের মধ্যে ব্যর্থ শেষে)।
 - [x] DeepAI: যোগ করা হয়নি — official API-তে chat/text endpoint নেই, API-র জন্য Pro লাগে; "free chat" কোড অননুমোদিত internal endpoint ব্যবহার করে।
+- [x] "Plan, then build" mode (Antigravity-ধাঁচের): AI read-only tools দিয়ে project দেখে plan দেয় (STEPS/FILES/RISKS/VERIFY); user plan edit/approve/revise করে; অনুমোদিত plan অনুযায়ী edit প্রস্তাব → আগের review; শেষে walkthrough ও "Build to verify" (fail করলে build-fix loop)। `AgentPlanTest`।
 - [ ] Agent ধাপ ৩খ: streaming response; rate limit-এ Retry-After অনুযায়ী অপেক্ষা।
 - [ ] প্রতিটি provider-এর real connection test ও model compatibility matrix।
 - [ ] Streaming response, timeout, retry, rate-limit/quota এবং network error handling।

@@ -70,7 +70,7 @@ class ChatFragment : Fragment() {
     private lateinit var aiRequestHandler: AIRequestHandler
     
     private var requestMode = 0
-    private val modeNames = arrayOf("Propose code edits", "Ask / explain", "Code review", "Project analysis", "Analyze build error", "Fix last build error")
+    private val modeNames = arrayOf("Propose code edits", "Ask / explain", "Code review", "Project analysis", "Analyze build error", "Fix last build error", "Plan, then build")
     private var history: com.tom.rv2ide.artificial.history.AIChatHistory? = null
     private var typingJob: Job? = null
     private var fileMonitorJob: Job? = null
@@ -218,7 +218,11 @@ class ChatFragment : Fragment() {
             .setTitle("${e.mode} · ${android.text.format.DateUtils.getRelativeTimeSpanString(e.time)}")
             .setView(scroll)
             .setPositiveButton("Reuse request") { _, _ ->
-                if (mode in 0..4) {
+                if (mode == 6 && e.prompt.startsWith("Plan: ")) {
+                    requestMode = 6
+                    view?.findViewById<MaterialButton>(R.id.aiModeButton)?.text = modeNames[6]
+                    promptInput.setText(e.prompt.removePrefix("Plan: "))
+                } else if (mode in 0..4) {
                     requestMode = mode
                     view?.findViewById<MaterialButton>(R.id.aiModeButton)?.text = modeNames[mode]
                     promptInput.setText(e.prompt)
@@ -283,6 +287,7 @@ class ChatFragment : Fragment() {
                     promptInput.hint = when (index) {
                         4 -> "Paste Gradle build error or log here"
                         5 -> "Optional note (the last build log is attached automatically)"
+                        6 -> "Describe the feature or change; you approve the plan before any file changes"
                         else -> "Describe your request"
                     }
                     dialog.dismiss()
@@ -295,6 +300,12 @@ class ChatFragment : Fragment() {
 
             if (requestMode == 5) {
                 startBuildFix(userRequest, attempt = 1)
+                return@setOnClickListener
+            }
+
+            if (requestMode == 6) {
+                if (userRequest.isBlank()) { showSnackbar("Describe what to build first."); return@setOnClickListener }
+                startPlan(userRequest, feedback = null)
                 return@setOnClickListener
             }
 
@@ -322,6 +333,96 @@ class ChatFragment : Fragment() {
         }
     }
     
+    // ---------- Plan first, then build (nothing is written before the plan and the edits are approved) ----------
+
+    private fun startPlan(request: String, feedback: String?) {
+        codeCompletionManager.clearSuggestion()
+        statusText.text = if (feedback == null) "🧭 Investigating the project and drafting a plan…" else "🧭 Revising the plan…"
+        aiRequestHandler.execute(com.tom.rv2ide.artificial.agentic.AgentPlan.planningPrompt(request, feedback), allowEdits = false) { outcome ->
+            record(modeNames[6], if (feedback == null) "Plan: $request" else "Plan revision: $feedback", outcome)
+            if (!isAdded || outcome.error || outcome.text.isBlank()) return@execute
+            showPlan(request, com.tom.rv2ide.artificial.agentic.AgentPlan.parse(outcome.text))
+        }
+    }
+
+    private fun showPlan(request: String, plan: com.tom.rv2ide.artificial.agentic.AgentPlan.Plan) {
+        val ctx = requireContext()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val editor = android.widget.EditText(ctx).apply {
+            setText(com.tom.rv2ide.artificial.agentic.AgentPlan.format(plan))
+            setTextIsSelectable(true)
+            textSize = 14f
+            minLines = 6
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val summary = buildString {
+            append(if (plan.structured) "${plan.steps.size} step(s)" else "Unstructured plan")
+            if (plan.files.isNotEmpty()) append(" · ${plan.files.size} file(s)")
+            append(". Edit the plan if needed. Files change only after you also approve the proposed edits.")
+        }
+        val column = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(android.widget.TextView(ctx).apply { text = summary; setPadding(pad, pad / 2, pad, 0) })
+            addView(editor)
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle("🧭 ${plan.title}")
+            .setView(android.widget.ScrollView(ctx).apply { addView(column) })
+            .setPositiveButton("Approve & build") { _, _ ->
+                val approved = editor.text.toString().trim()
+                if (approved.isEmpty()) { showSnackbar("The plan is empty."); return@setPositiveButton }
+                buildApprovedPlan(request, com.tom.rv2ide.artificial.agentic.AgentPlan.parse(approved), approved)
+            }
+            .setNeutralButton("Ask to revise") { _, _ -> askPlanRevision(request) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun askPlanRevision(request: String) {
+        val ctx = requireContext()
+        val input = android.widget.EditText(ctx).apply { hint = "What should change in the plan?"; minLines = 3 }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(ctx)
+            .setTitle("Revise plan")
+            .setView(android.widget.FrameLayout(ctx).apply {
+                val pad = (20 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad / 2, pad, 0); addView(input)
+            })
+            .setPositiveButton("Revise") { _, _ ->
+                val note = input.text.toString().trim()
+                if (note.isNotEmpty()) startPlan(request, note)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun buildApprovedPlan(request: String, plan: com.tom.rv2ide.artificial.agentic.AgentPlan.Plan, approvedText: String) {
+        codeCompletionManager.clearSuggestion()
+        lifecycleScope.launch {
+            (activity as? com.tom.rv2ide.interfaces.IEditorHandler)?.saveAll(notify = false, requestSync = false)
+            statusText.text = "🔨 Implementing the approved plan…"
+            aiRequestHandler.execute(com.tom.rv2ide.artificial.agentic.AgentPlan.buildPrompt(request, approvedText), allowEdits = true) { outcome ->
+                record(modeNames[6], "Build: ${plan.title}", outcome)
+                if (!isAdded || outcome.appliedFiles <= 0) return@execute
+                showWalkthrough(plan, outcome.appliedFiles)
+            }
+        }
+    }
+
+    private fun showWalkthrough(plan: com.tom.rv2ide.artificial.agentic.AgentPlan.Plan, applied: Int) {
+        val tasks = BuildFixLoop.rebuildTasks(BuildLogCapture.snapshot().tasks)
+        val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle("Plan applied")
+            .setMessage(com.tom.rv2ide.artificial.agentic.AgentPlan.walkthrough(plan, applied))
+            .setNegativeButton("Close", null)
+        if (tasks.isNotEmpty()) {
+            builder.setPositiveButton("Build to verify") { _, _ -> runRebuild(tasks, attempt = 1) }
+        } else {
+            builder.setPositiveButton("OK", null)
+        }
+        builder.show()
+    }
+
     // ---------- AI build-fix loop (every write and every build needs user approval) ----------
 
     private fun startBuildFix(userNote: String, attempt: Int) {

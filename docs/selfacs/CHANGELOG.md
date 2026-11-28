@@ -2,6 +2,7 @@
 
 ## Next
 
+- AI: new "Plan, then build" mode. The AI studies the project and proposes a plan (steps, files, risks, how to verify); you edit or approve it, then review the proposed edits, and finally get a walkthrough with an optional verification build.
 - AI: several models per provider (comma separated), tried in order when one fails. OpenRouter has a "Choose free models" picker with the current free models.
 - AI settings: "Check all AI providers" tests every provider and model and can remove failing models.
 - Auto-switch is on by default and tries every other configured provider, working ones first.
