@@ -44,24 +44,45 @@ object EditPlan {
         return result
     }
 
+    /**
+     * Tolerates common model formatting slips (bold/backticked headers and paths, relative paths,
+     * a blank line before the fence, ~~~ or longer fences, prose around the blocks). Safety rules
+     * are unchanged: confined paths, complete files, baseline check, user review.
+     */
+    private val header = Regex("""^\s*(?:[-*>#]+\s*)?\**\s*FILE_TO_MODIFY\s*\**\s*:\s*(.+?)\s*$""")
+    private val openFence = Regex("""^\s*(`{3,}|~{3,})\s*[\w.+#-]*\s*$""")
+
+    fun hasProposal(response: String): Boolean =
+        response.lineSequence().any { header.matchEntire(it) != null }
+
+    private fun cleanPath(raw: String): String =
+        raw.trim().trim('*', '`', '"', '\'', ' ').removeSuffix(":").trim()
+
     fun parse(root: File, response: String, baseline: Map<String, String>): List<ProposedEdit> {
         require(response.length <= 1000000) { "Response exceeds review limit" }
+        val base = root.canonicalFile
         val lines = response.replace("\r\n", "\n").split('\n')
         val edits = mutableListOf<ProposedEdit>()
         val used = hashSetOf<String>()
+        var blocks = 0
         var i = 0
         while (i < lines.size) {
-            if (lines[i].isBlank()) { i++; continue }
-            require(lines[i].startsWith("FILE_TO_MODIFY: ")) { "Expected a complete file proposal" }
-            val path = lines[i++].removePrefix("FILE_TO_MODIFY: ").trim()
-            val file = safeTarget(root, path) ?: error("Rejected path: $path")
+            val m = header.matchEntire(lines[i])
+            if (m == null) { i++; continue } // explanations around the blocks are ignored, never applied
+            val path = cleanPath(m.groupValues[1])
+            i++
+            val candidate = if (File(path).isAbsolute) path else File(base, path.trimStart('/')).path
+            val file = safeTarget(root, candidate) ?: error("Rejected path: $path")
             require(used.add(file.path) && used.size <= 20) { "Duplicate or too many proposed files" }
-            require(i < lines.size && Regex("^```[\\w.+-]*$").matches(lines[i])) { "Missing opening code fence" }
+            while (i < lines.size && lines[i].isBlank()) i++
+            val fence = (if (i < lines.size) openFence.matchEntire(lines[i])?.groupValues?.get(1) else null)
+                ?: error("Missing opening code fence for $path")
             i++
             val buffer = mutableListOf<String>()
-            while (i < lines.size && lines[i] != "```") buffer.add(lines[i++])
-            require(i < lines.size) { "Unclosed code fence" }
+            while (i < lines.size && lines[i].trim() != fence) buffer.add(lines[i++])
+            require(i < lines.size) { "Unclosed code fence for $path" }
             i++
+            blocks++
             val content = buffer.joinToString("\n") + "\n"
             require(content.isNotBlank() && content.length <= MAX_FILE && '\u0000' !in content) { "Empty or oversized file" }
             val before = baseline[file.path]
@@ -69,6 +90,7 @@ object EditPlan {
             require(unchanged(root, edit)) { "File changed or was not captured: $path" }
             if (before != content) edits.add(edit)
         }
+        require(blocks > 0) { "Expected a complete file proposal" }
         return edits
     }
 

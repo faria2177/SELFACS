@@ -180,18 +180,12 @@ class AIAgentManager(private val context: Context) {
                     onSuccess = { response ->
                         ProviderHealth.mark(context, currentProviderId, true)
                         
-                        if (allowEdits && response.lineSequence().any { it.startsWith("FILE_TO_MODIFY: ") }) {
+                        if (allowEdits && EditPlan.hasProposal(response)) {
                             success = true // Never automatically retry an approved write batch.
                             if (root == null) {
                                 callback.onError("No active project.")
                             } else {
-                                val edits = try {
-                                    withContext(Dispatchers.IO) { EditPlan.parse(root, response, previousFileStates) }
-                                } catch (e: CancellationException) { throw e }
-                                  catch (e: Exception) {
-                                    callback.onError("Proposal rejected: ${e.message}. No files written.")
-                                    null
-                                }
+                                val edits = parseWithRepair(root, response, previousFileStates, callback)
                                 if (edits != null) when {
                                     edits.isEmpty() -> callback.onTextResponse("No changes proposed.", ModificationSummary(0, 0, 0, 0, 0, emptyList()))
                                     EditReviewDialog.confirm(context, root, edits) -> {
@@ -336,6 +330,55 @@ class AIAgentManager(private val context: Context) {
             latest = thisRound
             round++
         }
+    }
+
+    /**
+     * Parses a file proposal; if the model broke the format (common with small/free models), asks it
+     * once to resend the same changes in the exact format. Nothing is written here either way.
+     */
+    private suspend fun parseWithRepair(
+        root: File,
+        response: String,
+        baseline: Map<String, String>,
+        callback: AIAgentCallback,
+    ): List<ProposedEdit>? {
+        val first = runCatching { withContext(Dispatchers.IO) { EditPlan.parse(root, response, baseline) } }
+        first.getOrNull()?.let { return it }
+        val error = first.exceptionOrNull()
+        if (error is CancellationException) throw error
+        val reason = error?.message ?: "invalid format"
+        // Path/safety/stale-file rejections are not formatting problems: do not ask again.
+        if (reason.startsWith("Rejected path") || reason.startsWith("File changed") || reason.startsWith("Duplicate")) {
+            callback.onError("Proposal rejected: $reason. No files written.")
+            return null
+        }
+        callback.onProcessing("🛠 Reformatting the AI proposal ($reason)…")
+        val agent = currentAgent ?: run { callback.onError("Proposal rejected: $reason. No files written."); return null }
+        val prompt = buildString {
+            appendLine("Your previous reply could not be applied: $reason.")
+            appendLine("Resend ONLY the same file changes, nothing else, in exactly this format for each file:")
+            appendLine("FILE_TO_MODIFY: <absolute or project-relative path>")
+            appendLine("```<language>")
+            appendLine("<the COMPLETE new file content>")
+            appendLine("```")
+            appendLine("No explanations, no partial snippets, no extra fences inside the file.")
+            if (!agent.keepsConversation) {
+                appendLine()
+                appendLine("YOUR PREVIOUS REPLY (data):")
+                appendLine(response.take(200_000))
+            }
+        }
+        val retry = agent.generateCode(prompt = prompt, context = null, language = "kotlin", projectStructure = null)
+        val text = retry.getOrElse {
+            callback.onError("Proposal rejected: $reason. No files written. (Reformat request failed: ${it.message})")
+            return null
+        }
+        return runCatching { withContext(Dispatchers.IO) { EditPlan.parse(root, text, baseline) } }
+            .getOrElse {
+                if (it is CancellationException) throw it
+                callback.onError("Proposal rejected: ${it.message}. No files written. The model did not follow the file format; try another model.")
+                null
+            }
     }
 
     private fun getAlternativeProvider(): String? {

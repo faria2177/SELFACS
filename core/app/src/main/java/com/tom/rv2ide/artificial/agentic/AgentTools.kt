@@ -70,7 +70,7 @@ object AgentTools {
   fun parseCalls(response: String): List<Call> {
     val lines = response.replace("\r\n", "\n").lines().map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith("```") }
-    if (lines.any { it.startsWith("FILE_TO_MODIFY:") }) return emptyList()
+    if (EditPlan.hasProposal(response)) return emptyList()
     val calls = mutableListOf<Call>()
     var other = 0
     for (line in lines) {
