@@ -16,6 +16,9 @@ object CloudProviders {
     }
 
     val all = listOf(
+        // Free tiers with your own account (no shared/borrowed credentials).
+        Provider("aistudio", "Google AI Studio (free · Gmail)", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "https://aistudio.google.com/apikey"),
+        Provider("github", "GitHub Models (free · GitHub)", "https://models.github.ai/inference/chat/completions", "https://github.com/settings/personal-access-tokens/new"),
         Provider("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "https://console.groq.com/keys"),
         Provider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "https://openrouter.ai/keys"),
         Provider("glm", "Z.AI / GLM", "https://api.z.ai/api/paas/v4/chat/completions", "https://z.ai/manage-apikey/apikey-list"),

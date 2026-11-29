@@ -19,29 +19,44 @@ private object ModelListFatal {
 }
 
 object CloudProviderConfigDialog {
-    private fun chooseFreeModels(context: Context, button: android.widget.Button, target: EditText) {
+    private fun setupHelp(id: String): String = when (id) {
+        "aistudio" -> "Free with your Gmail: tap \"Get API key\", sign in at Google AI Studio, tap Create API key, copy it and paste it here. Then tap \"Choose models\" (Flash models are free within daily limits). Free-tier prompts may be used by Google to improve its products.\n\n"
+        "github" -> "Free with your GitHub account: tap \"Get API key\", create a fine-grained token, under Account permissions set Models to Read-only (no other permissions needed), copy it and paste it here. Then tap \"Choose models\".\n\n"
+        "openrouter" -> "Use your own OpenRouter key. Tap \"Choose free models\" to add all current free models; they are tried in order.\n\n"
+        else -> "Use your own API key and model ID(s). Requests may incur charges.\n\n"
+    }
+
+    private fun chooseFreeModels(context: Context, button: android.widget.Button, target: EditText,
+                                 providerId: String, key: String) {
+        val pm = com.tom.rv2ide.artificial.agents.compatible.ProviderModels
+        if (pm.needsKey(providerId) && key.isBlank()) {
+            Toast.makeText(context, "Enter the API key / token first", Toast.LENGTH_LONG).show()
+            return
+        }
+        val label = button.text
         button.isEnabled = false
-        button.text = "Loading free models…"
+        button.text = "Loading models…"
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { com.tom.rv2ide.artificial.agents.compatible.OpenRouterModels.fetchFree() }
+                runCatching { pm.fetch(providerId, key) }
             }
             button.isEnabled = true
-            button.text = "Choose free models"
+            button.text = label
             val models = result.getOrElse {
                 Toast.makeText(context, "Could not load models: ${it.message?.take(120)}", Toast.LENGTH_LONG).show()
                 return@launch
             }
-            if (models.isEmpty()) { Toast.makeText(context, "No free models listed right now", Toast.LENGTH_LONG).show(); return@launch }
+            if (models.isEmpty()) { Toast.makeText(context, "No usable models listed right now", Toast.LENGTH_LONG).show(); return@launch }
             val current = com.tom.rv2ide.artificial.agents.compatible.ModelList.parse(target.text.toString()).toSet()
             val checked = BooleanArray(models.size) { models[it].id in current }
             val labels = models.map { m ->
                 val ctx = if (m.contextLength > 0) " · ${m.contextLength / 1000}K" else ""
-                "${m.id}$ctx"
+                val tier = if (m.note.isNotEmpty()) " · ${m.note} limit tier" else ""
+                "${m.id}$ctx$tier"
             }.toTypedArray()
             val max = com.tom.rv2ide.artificial.agents.compatible.ModelList.MAX_MODELS
             val dialog = MaterialAlertDialogBuilder(context)
-                .setTitle("Free OpenRouter models (${models.size})")
+                .setTitle("${pm.pickerTitle(providerId)} (${models.size})")
                 .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
                 .setPositiveButton("Use selected") { _, _ ->
                     val picked = models.filterIndexed { i, _ -> checked[i] }.map { it.id }
@@ -87,12 +102,12 @@ object CloudProviderConfigDialog {
             setSingleLine(false)
             maxLines = 5
         }
-        if (provider.id == "openrouter") {
-            content.addView(android.widget.Button(context).apply {
-                text = "Choose free models"
-                setOnClickListener { chooseFreeModels(context, this, model) }
-            })
-        }
+        val pickerButton = if (com.tom.rv2ide.artificial.agents.compatible.ProviderModels.supports(provider.id)) {
+            android.widget.Button(context).apply {
+                text = if (provider.id == "openrouter") "Choose free models" else "Choose models"
+                content.addView(this)
+            }
+        } else null
         val customEndpoint = provider.id == "qwen" || provider.id == "glm"
         val endpoint = if (customEndpoint) field("HTTPS chat completions endpoint",
             old?.endpoint ?: provider.endpoint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) else null
@@ -100,11 +115,17 @@ object CloudProviderConfigDialog {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         fun enteredConfig() = CloudProviders.Config(key.text.toString().trim().ifBlank { old?.key.orEmpty() },
             model.text.toString().trim(), endpoint?.text?.toString()?.trim() ?: provider.endpoint)
+        pickerButton?.let { b ->
+            b.setOnClickListener {
+                chooseFreeModels(context, b, model, provider.id,
+                    key.text.toString().trim().ifBlank { old?.key.orEmpty() })
+            }
+        }
         val testButton = android.widget.Button(context).apply { text = "Test connection" }
         content.addView(testButton)
         val dialog = MaterialAlertDialogBuilder(context)
             .setTitle(provider.name + " settings")
-            .setMessage("Use your own API key and model ID. Requests may incur charges and send project source to this provider. Review project secrets before using AI. Auto-switch may send requests to another configured provider when enabled.")
+            .setMessage(setupHelp(provider.id) + "Requests send project source to this provider. Review project secrets before using AI. Auto-switch may send requests to another configured provider.")
             .setView(ScrollView(context).apply { addView(content) })
             .setPositiveButton("Save and select", null)
             .setNegativeButton("Cancel", null)

@@ -58,4 +58,26 @@ class ModelListTest {
     ), now)
     assertEquals(listOf("ok", "unknown", "failedLongAgo", "failedRecently"), order)
   }
+
+  @Test
+  fun geminiListKeepsChatModelsFlashFirst() {
+    val out = ModelList.geminiChatModels(listOf(
+        "models/gemini-2.5-pro", "models/gemini-2.5-flash", "models/gemini-2.5-flash-lite",
+        "models/text-embedding-004", "models/gemini-embedding-001", "models/gemini-2.5-flash-preview-tts",
+        "models/imagen-4.0", "models/gemini-2.5-flash-image", "models/gemma-3-27b-it", "models/gemini-3.6-flash",
+    ))
+    assertEquals(listOf("gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemma-3-27b-it"),
+        out.map { it.id })
+  }
+
+  @Test
+  fun githubListTextModelsLowTierFirst() {
+    val out = ModelList.githubChatModels(listOf(
+        Triple("openai/gpt-4.1", "GPT-4.1", "high" to true),
+        Triple("openai/text-embedding-3-small", "Embed", "embeddings" to false),
+        Triple("meta/llama-3.3-70b-instruct", "Llama", "high" to true),
+        Triple("openai/gpt-4.1-mini", "GPT-4.1 mini", "low" to true),
+    ))
+    assertEquals(listOf("openai/gpt-4.1-mini", "meta/llama-3.3-70b-instruct", "openai/gpt-4.1"), out.map { it.id })
+  }
 }

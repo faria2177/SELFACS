@@ -34,7 +34,46 @@ object ModelList {
         else -> true
       }
 
-  data class FreeModel(val id: String, val name: String, val contextLength: Int)
+  data class FreeModel(val id: String, val name: String, val contextLength: Int, val note: String = "")
+
+  private val nonChatGemini = listOf("embed", "tts", "image", "imagen", "live", "audio", "veo", "aqa", "robotics", "computer-use", "learnlm")
+
+  /** Google AI Studio model IDs (from /openai/models) usable for chat; Flash first (free tier). */
+  fun geminiChatModels(ids: List<String>): List<FreeModel> =
+      ids.asSequence()
+          .map { it.removePrefix("models/").trim() }
+          .filter { it.startsWith("gemini") || it.startsWith("gemma") }
+          .filter { id -> nonChatGemini.none { it in id } }
+          .distinct()
+          .map { FreeModel(it, it, 0) }
+          .sortedWith(
+              compareBy<FreeModel> { m ->
+                when {
+                  "flash-lite" in m.id -> 1
+                  "flash" in m.id -> 0
+                  m.id.startsWith("gemma") -> 3
+                  "pro" in m.id -> 2
+                  else -> 4
+                }
+              }
+                  .thenBy { if ("preview" in it.id || "exp" in it.id) 1 else 0 }
+                  .thenByDescending { it.id }
+          )
+          .toList()
+
+  /**
+   * GitHub Models catalog entries (id, name, rate-limit tier, outputs text?). "low" tier models
+   * allow the most free requests, so they come first.
+   */
+  fun githubChatModels(entries: List<Triple<String, String, Pair<String, Boolean>>>): List<FreeModel> =
+      entries.asSequence()
+          .filter { (id, _, t) -> id.isNotBlank() && t.second && "embedding" !in id }
+          .map { (id, name, t) -> FreeModel(id, name, 0, t.first) }
+          .distinctBy { it.id }
+          .sortedWith(
+              compareBy<FreeModel> { when (it.note) { "low" -> 0; "high" -> 1; else -> 2 } }.thenBy { it.id }
+          )
+          .toList()
 
   /** OpenRouter /models entries that cost nothing, coding models first, then larger context. */
   fun freeModels(all: List<Triple<String, String, Pair<String, Int>>>): List<FreeModel> =
