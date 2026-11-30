@@ -13,7 +13,7 @@ import org.json.JSONObject
 /** Live model lists, so SELFACS never depends on hardcoded (quickly outdated) model names. */
 object ProviderModels {
 
-  fun supports(providerId: String) = providerId in setOf("openrouter", "aistudio", "github")
+  fun supports(providerId: String) = providerId in setOf("openrouter", "aistudio", "github", FreeLlmApi.ID)
 
   fun needsKey(providerId: String) = providerId != "openrouter"
 
@@ -21,10 +21,17 @@ object ProviderModels {
     "openrouter" -> "Free OpenRouter models"
     "aistudio" -> "Google AI Studio models"
     "github" -> "GitHub Models"
+    FreeLlmApi.ID -> "FreeLLMAPI models (ready now)"
     else -> "Models"
   }
 
-  fun fetch(providerId: String, key: String): List<ModelList.FreeModel> = when (providerId) {
+  /** [endpoint] is only used by self-hosted providers (FreeLLMAPI). */
+  fun fetch(providerId: String, key: String, endpoint: String? = null): List<ModelList.FreeModel> = when (providerId) {
+    FreeLlmApi.ID -> {
+      val chat = endpoint ?: FreeLlmApi.DEFAULT_ENDPOINT
+      require(FreeLlmApi.isAllowedEndpoint(chat)) { "Invalid FreeLLMAPI endpoint" }
+      FreeLlmApi.parseModels(get(FreeLlmApi.modelsUrl(chat), key, github = false))
+    }
     "openrouter" -> OpenRouterModels.fetchFree()
     "aistudio" -> {
       val body = get("https://generativelanguage.googleapis.com/v1beta/openai/models", key, github = false)

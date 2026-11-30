@@ -1,6 +1,6 @@
 # SELFACS — Project Status & Roadmap
 
-> **Last updated:** 2026-11-18  
+> **Last updated:** 2026-11-30  
 > **Repository:** https://github.com/faria2177/SELFACS  
 > **Branch:** `main`  
 > **Status:** Active development — not yet a verified stable release
@@ -119,6 +119,7 @@ SELFACS হলো Android Code Studio-ভিত্তিক Android IDE। ম�
 - [x] "Plan, then build" mode (Antigravity-ধাঁচের): AI read-only tools দিয়ে project দেখে plan দেয় (STEPS/FILES/RISKS/VERIFY); user plan edit/approve/revise করে; অনুমোদিত plan অনুযায়ী edit প্রস্তাব → আগের review; শেষে walkthrough ও "Build to verify" (fail করলে build-fix loop)। `AgentPlanTest`।
 - [x] নতুন free provider (নিজের account, ধার করা credential নয়): "Google AI Studio (free · Gmail)" — Gemini OpenAI-compatible endpoint, key aistudio.google.com/apikey; "GitHub Models (free · GitHub)" — models.github.ai, fine-grained token (Models: Read)। "Choose models" key দিয়ে live model তালিকা আনে (Gemini: Flash আগে, embedding/tts/image বাদ; GitHub: low limit-tier আগে)। Antigravity OAuth পুনর্ব্যবহার করা হয়নি — Google ToS লঙ্ঘন ও account ban-এর ঝুঁকি।
 - [x] Device bug: "Proposal rejected: Missing opening code fence" (free model ফরম্যাট ভাঙে)। Fix: parser নমনীয় — bold/backtick header ও path, relative path, fence-এর আগে ফাঁকা লাইন, ~~~/লম্বা fence, block-এর আশেপাশে লেখা; নিরাপত্তা অপরিবর্তিত। ফরম্যাট ভুল হলে AI-কে একবার সঠিক ফরম্যাটে আবার পাঠাতে বলা হয় (path/safety rejection-এ নয়)। EditPlanTest-এ নতুন test।
+- [x] FreeLLMAPI (self-hosted router, ব্যক্তিগত ব্যবহার): নতুন provider "FreeLLMAPI (self-hosted · free)" — default `http://127.0.0.1:3001/v1/chat/completions` (Termux-এ `npm run dev`), unified `freellmapi-…` key; model `auto` / `auto:<chain>` / `fusion` / নির্দিষ্ট model। HTTP শুধু localhost ও private IPv4 (LAN 10/172.16/192.168, Tailscale 100.64/10)-এ, public host-এ HTTPS। "Choose models" `/v1/models?available=true` থেকে; `X-Routed-Via` দেখে কোন upstream model উত্তর দিল তা AI panel ও Test connection-এ দেখায়; read timeout 180s; router বন্ধ থাকলে Termux চালু করার ইঙ্গিত। Network security config-এ app-wide cleartext চালু (LAN IP range Android XML-এ দেওয়া যায় না)। `FreeLlmApiTest` (local JVM-এ ৫/৫ pass)। Device test বাকি।
 - [ ] Agent ধাপ ৩খ: streaming response; rate limit-এ Retry-After অনুযায়ী অপেক্ষা।
 - [ ] প্রতিটি provider-এর real connection test ও model compatibility matrix।
 - [ ] Streaming response, timeout, retry, rate-limit/quota এবং network error handling।

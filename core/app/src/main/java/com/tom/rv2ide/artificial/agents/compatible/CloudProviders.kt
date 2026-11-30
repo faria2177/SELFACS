@@ -17,6 +17,8 @@ object CloudProviders {
 
     val all = listOf(
         // Free tiers with your own account (no shared/borrowed credentials).
+        // Self-hosted router (e.g. in Termux on this phone) that pools many free providers.
+        Provider(FreeLlmApi.ID, "FreeLLMAPI (self-hosted · free)", FreeLlmApi.DEFAULT_ENDPOINT, FreeLlmApi.DASHBOARD),
         Provider("aistudio", "Google AI Studio (free · Gmail)", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "https://aistudio.google.com/apikey"),
         Provider("github", "GitHub Models (free · GitHub)", "https://models.github.ai/inference/chat/completions", "https://github.com/settings/personal-access-tokens/new"),
         Provider("groq", "Groq", "https://api.groq.com/openai/v1/chat/completions", "https://console.groq.com/keys"),
@@ -66,6 +68,7 @@ object CloudProviders {
     }
 
     fun validEndpoint(provider: Provider, endpoint: String): Boolean {
+        if (provider.id == FreeLlmApi.ID) return FreeLlmApi.isAllowedEndpoint(endpoint)
         if (endpoint == provider.endpoint) return true
         return try {
             val uri = URI(endpoint)

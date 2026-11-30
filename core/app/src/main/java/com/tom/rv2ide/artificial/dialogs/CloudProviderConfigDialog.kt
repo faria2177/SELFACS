@@ -22,12 +22,13 @@ object CloudProviderConfigDialog {
     private fun setupHelp(id: String): String = when (id) {
         "aistudio" -> "Free with your Gmail: tap \"Get API key\", sign in at Google AI Studio, tap Create API key, copy it and paste it here. Then tap \"Choose models\" (Flash models are free within daily limits). Free-tier prompts may be used by Google to improve its products.\n\n"
         "github" -> "Free with your GitHub account: tap \"Get API key\", create a fine-grained token, under Account permissions set Models to Read-only (no other permissions needed), copy it and paste it here. Then tap \"Choose models\".\n\n"
+        "freellmapi" -> "Your own FreeLLMAPI router (runs in Termux on this phone or on your LAN). Tap \"Get API key\" to open the router dashboard, copy the unified key (freellmapi-…) from the Keys page and paste it here. Model \"auto\" lets the router pick and fail over across all your free providers; tap \"Choose models\" for named chains (auto:<name>) or a fixed model. Endpoint: http://127.0.0.1:3001/v1/chat/completions on this phone, or http://<LAN-IP>:3001/v1/chat/completions.\n\n"
         "openrouter" -> "Use your own OpenRouter key. Tap \"Choose free models\" to add all current free models; they are tried in order.\n\n"
         else -> "Use your own API key and model ID(s). Requests may incur charges.\n\n"
     }
 
     private fun chooseFreeModels(context: Context, button: android.widget.Button, target: EditText,
-                                 providerId: String, key: String) {
+                                 providerId: String, key: String, endpoint: String? = null) {
         val pm = com.tom.rv2ide.artificial.agents.compatible.ProviderModels
         if (pm.needsKey(providerId) && key.isBlank()) {
             Toast.makeText(context, "Enter the API key / token first", Toast.LENGTH_LONG).show()
@@ -38,7 +39,7 @@ object CloudProviderConfigDialog {
         button.text = "Loading models…"
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { pm.fetch(providerId, key) }
+                runCatching { pm.fetch(providerId, key, endpoint) }
             }
             button.isEnabled = true
             button.text = label
@@ -51,7 +52,11 @@ object CloudProviderConfigDialog {
             val checked = BooleanArray(models.size) { models[it].id in current }
             val labels = models.map { m ->
                 val ctx = if (m.contextLength > 0) " · ${m.contextLength / 1000}K" else ""
-                val tier = if (m.note.isNotEmpty()) " · ${m.note} limit tier" else ""
+                val tier = when {
+                    m.note.isEmpty() -> ""
+                    providerId == "github" -> " · ${m.note} limit tier"
+                    else -> " · ${m.note}"
+                }
                 "${m.id}$ctx$tier"
             }.toTypedArray()
             val max = com.tom.rv2ide.artificial.agents.compatible.ModelList.MAX_MODELS
@@ -108,8 +113,9 @@ object CloudProviderConfigDialog {
                 content.addView(this)
             }
         } else null
-        val customEndpoint = provider.id == "qwen" || provider.id == "glm"
-        val endpoint = if (customEndpoint) field("HTTPS chat completions endpoint",
+        val isRouter = provider.id == "freellmapi"
+        val customEndpoint = provider.id == "qwen" || provider.id == "glm" || isRouter
+        val endpoint = if (customEndpoint) field(if (isRouter) "Router chat completions endpoint (http on this phone/LAN)" else "HTTPS chat completions endpoint",
             old?.endpoint ?: provider.endpoint, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI) else null
 
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -118,7 +124,8 @@ object CloudProviderConfigDialog {
         pickerButton?.let { b ->
             b.setOnClickListener {
                 chooseFreeModels(context, b, model, provider.id,
-                    key.text.toString().trim().ifBlank { old?.key.orEmpty() })
+                    key.text.toString().trim().ifBlank { old?.key.orEmpty() },
+                    endpoint?.text?.toString()?.trim())
             }
         }
         val testButton = android.widget.Button(context).apply { text = "Test connection" }
@@ -135,7 +142,7 @@ object CloudProviderConfigDialog {
         testButton.setOnClickListener {
             val config = enteredConfig()
             if (config.key.isBlank() || !com.tom.rv2ide.artificial.agents.compatible.ModelList.isValid(config.models) || !CloudProviders.validEndpoint(provider, config.endpoint)) {
-                Toast.makeText(context, "Enter key, model and an approved HTTPS endpoint", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Enter key, model and an approved endpoint", Toast.LENGTH_LONG).show()
             } else {
                 testButton.isEnabled = false
                 testButton.text = "Testing…"
@@ -143,10 +150,15 @@ object CloudProviderConfigDialog {
                     try {
                         val models = config.models
                         val results = mutableListOf<Pair<String, String?>>()
+                        val routed = mutableMapOf<String, String>()
                         for ((i, m) in models.withIndex()) {
                             testButton.text = "Testing ${i + 1}/${models.size}…"
                             val error = withContext(Dispatchers.IO) {
-                                try { CompatibleChatTransport.completeOne(provider, config, m, "Reply with OK only.", "Connection test"); null }
+                                try {
+                                    CompatibleChatTransport.completeOne(provider, config, m, "Reply with OK only.", "Connection test")
+                                    if (isRouter) CompatibleChatTransport.lastRoutedVia?.let { routed[m] = it }
+                                    null
+                                }
                                 catch (e: CancellationException) { throw e }
                                 catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                             }
@@ -156,7 +168,7 @@ object CloudProviderConfigDialog {
                         }
                         val ok = results.count { it.second == null }
                         val failing = results.filter { it.second != null }.map { it.first }
-                        val report = results.joinToString("\n") { (m, e) -> (if (e == null) "✅ " else "❌ ") + m + (e?.let { "\n    " + it.take(140) } ?: "") }
+                        val report = results.joinToString("\n") { (m, e) -> (if (e == null) "✅ " else "❌ ") + m + (routed[m]?.let { " → $it" } ?: "") + (e?.let { "\n    " + it.take(140) } ?: "") }
                         val b = MaterialAlertDialogBuilder(context)
                             .setTitle("$ok of ${models.size} model(s) working")
                             .setMessage(report)
@@ -189,7 +201,7 @@ object CloudProviderConfigDialog {
                     dialog.dismiss()
                     onSaved()
                 } catch (_: Exception) {
-                    Toast.makeText(context, "Enter a valid key, model and approved HTTPS endpoint. Secure storage must be available.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Enter a valid key, model and approved endpoint. Secure storage must be available.", Toast.LENGTH_LONG).show()
                 }
             }
         }

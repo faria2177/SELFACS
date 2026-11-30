@@ -179,6 +179,10 @@ class AIAgentManager(private val context: Context) {
                 result.fold(
                     onSuccess = { response ->
                         ProviderHealth.mark(context, currentProviderId, true)
+                        if (currentProviderId == com.tom.rv2ide.artificial.agents.compatible.FreeLlmApi.ID) {
+                            com.tom.rv2ide.artificial.agents.compatible.CompatibleChatTransport.lastRoutedVia
+                                ?.let { callback.onProcessing("🛰️ FreeLLMAPI → $it") }
+                        }
                         
                         if (allowEdits && EditPlan.hasProposal(response)) {
                             success = true // Never automatically retry an approved write batch.

@@ -7,6 +7,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 internal object CompatibleChatTransport {
+    /** FreeLLMAPI only: which upstream provider/model served the last successful answer. */
+    @Volatile var lastRoutedVia: String? = null
+        private set
+
     /** Provider error body, bounded, with the API key removed. */
     private fun providerError(connection: HttpURLConnection, key: String): String {
         val body = runCatching {
@@ -62,12 +66,15 @@ internal object CompatibleChatTransport {
 
     fun completeOne(provider: CloudProviders.Provider, config: CloudProviders.Config, model: String, system: String, prompt: String): String {
         require(CloudProviders.validEndpoint(provider, config.endpoint))
+        val isRouter = provider.id == FreeLlmApi.ID
+        if (isRouter) lastRoutedVia = null
         val connection = URL(config.endpoint).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.requestMethod = "POST"
             connection.connectTimeout = 20000
-            connection.readTimeout = 90000
+            // The router may fail over through several upstream models before it answers.
+            connection.readTimeout = if (isRouter) 180000 else 90000
             connection.doOutput = true
             connection.setRequestProperty("Authorization", "Bearer ${config.key}")
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -91,6 +98,7 @@ internal object CompatibleChatTransport {
                     else -> throw IllegalStateException("${provider.name} [$model]: HTTP $code$suffix")
                 }
             }
+            if (isRouter) lastRoutedVia = FreeLlmApi.routedVia(connection.getHeaderField("X-Routed-Via"))
             val raw = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                 val result = StringBuilder()
                 val buffer = CharArray(4096)
@@ -120,6 +128,9 @@ internal object CompatibleChatTransport {
                 else "${provider.name}: provider returned no text"
             }
             return answer
+        } catch (e: java.net.ConnectException) {
+            if (!isRouter) throw e
+            throw java.io.IOException("${provider.name}: router not reachable at ${config.endpoint}. Start it in Termux (cd freellmapi && npm run dev) and keep Termux awake (termux-wake-lock).", e)
         } finally {
             connection.disconnect()
         }

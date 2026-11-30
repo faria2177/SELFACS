@@ -1,10 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Personal build: plain HTTP is allowed so the AI settings can reach a self-hosted router
+  (FreeLLMAPI / local LLM) on this phone or on any LAN / Tailscale IP. Android cannot express
+  IP ranges here, so this is app-wide; the app code itself only accepts HTTP for localhost and
+  private IPv4 addresses (see FreeLlmApi.isAllowedEndpoint). Cloud providers stay HTTPS-only.
+-->
 <network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">127.0.0.1</domain>
         <domain includeSubdomains="true">10.0.2.2</domain>
-        <domain includeSubdomains="true">192.168.0.0</domain>
-        <domain includeSubdomains="true">192.168.1.0</domain>
     </domain-config>
 </network-security-config>
