@@ -185,6 +185,8 @@ desugaring {
 
 dependencies {
   testImplementation("junit:junit:4.13.2")
+  // Real org.json for JVM unit tests (android.jar only has stubs that throw "not mocked").
+  testImplementation("org.json:json:20240303")
   // debugImplementation(libs.common.leakcanary)
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.0")
   implementation("org.tukaani:xz:1.9")
