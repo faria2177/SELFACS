@@ -1306,6 +1306,8 @@ override fun onApplySystemBarInsets(insets: Insets) {
   }
 
   private fun setupViews() {
+    // SELFACS: AI agent as a floating button + bottom panel over the editor.
+    EditorAiDock(this, content.realContainer, R.id.bottom_sheet).install()
     editorViewModel._isBuildInProgress.observe(this) { onBuildStatusChanged() }
     editorViewModel._isInitializing.observe(this) { onBuildStatusChanged() }
     editorViewModel._statusText.observe(this) { content.bottomSheet.setStatus(it.first, it.second) }
