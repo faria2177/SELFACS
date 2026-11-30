@@ -78,7 +78,10 @@ class ChatFragment : Fragment() {
     private var lastMonitoredFile: File? = null
     private var isSettingUpCompletion = false
     
-    private val userRootProject = getProjectRoot().absolutePath.toString()
+    // Read on use, not at construction: after process death Android recreates this fragment
+    // before the editor has reopened the project, and getProjectRoot() throws until then.
+    private val userRootProject: String
+        get() = runCatching { getProjectRoot().absolutePath }.getOrDefault("")
     
     private val sharedPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (key == "code_completion_enabled") {
@@ -598,6 +601,17 @@ class ChatFragment : Fragment() {
     private fun loadProject() {
         lifecycleScope.launch {
             try {
+                // After the app was killed in the background the editor reopens the project a bit later.
+                var waited = 0
+                while (userRootProject.isBlank() && waited < 120) {
+                    if (waited == 0) statusText.text = "Waiting for the project to open…"
+                    delay(500)
+                    waited++
+                }
+                if (userRootProject.isBlank()) {
+                    statusText.text = "No project is open. Open a project to use the AI agent."
+                    return@launch
+                }
                 val success = aiAgent.setProjectRoot(userRootProject)
                 
                 if (success) {

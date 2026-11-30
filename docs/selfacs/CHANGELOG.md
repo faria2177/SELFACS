@@ -2,6 +2,7 @@
 
 ## Next
 
+- Fixed: crash "Cannot get project directory" when returning to the app after it was inactive for a long time.
 - AI: deep build-failure analysis — the error type is detected, the code around each error line is included, and the AI starts with the root cause. A "Fix with AI" button appears when a build fails.
 - AI follows this IDE's setup: installed JDK, SDK platforms, build-tools and NDK, plus the project's Gradle/AGP/Kotlin/SDK versions and code style are sent with every request.
 - Fixed: the floating AI button did nothing when tapped. The button can now also be dragged anywhere on the editor and keeps its position.
