@@ -2,6 +2,7 @@
 
 ## Next
 
+- Fixed: the floating AI button did nothing when tapped. The button can now also be dragged anywhere on the editor and keeps its position.
 - Editor: the AI Agent now has a floating button at the bottom-right. It opens the AI panel from the bottom while the code stays visible above; the panel can be made taller, and hiding it does not stop a running request.
 - Fixed: AI fixes rejected with "Missing opening code fence". Common formatting slips from smaller models are now accepted (same safety checks), and a badly formatted proposal is automatically requested again once in the correct format.
 - AI: two free providers that use your own account — Google AI Studio (sign in with Gmail, free Gemini API key) and GitHub Models (GitHub token with Models: Read). "Choose models" loads the current model list live.
