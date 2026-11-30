@@ -129,10 +129,36 @@ class ChatFragment : Fragment() {
         super.onResume()
         startFileMonitoring()
         startCompletionStateMonitoring()
+        if (isInEditorAiPanel()) {
+            com.tom.rv2ide.artificial.agentic.AiFixRequests.register(fixRequestListener)
+            if (com.tom.rv2ide.artificial.agentic.AiFixRequests.consume()) runRequestedFix()
+        }
     }
-    
+
+    private val fixRequestListener: () -> Unit = {
+        if (isAdded && com.tom.rv2ide.artificial.agentic.AiFixRequests.consume()) runRequestedFix()
+    }
+
+    /** Only the chat inside the editor's floating AI panel answers "Fix with AI" requests. */
+    private fun isInEditorAiPanel(): Boolean {
+        var v: android.view.ViewParent? = view?.parent
+        while (v != null) {
+            if (v is View && v.id == com.tom.rv2ide.R.id.selfacs_ai_dock_container) return true
+            v = v.parent
+        }
+        return false
+    }
+
+    private fun runRequestedFix() {
+        requestMode = 5
+        view?.findViewById<MaterialButton>(R.id.aiModeButton)?.text = modeNames[5]
+        promptInput.setText("")
+        startBuildFix("", attempt = 1)
+    }
+
     override fun onPause() {
         super.onPause()
+        com.tom.rv2ide.artificial.agentic.AiFixRequests.unregister(fixRequestListener)
         stopFileMonitoring()
         stopCompletionStateMonitoring()
     }
@@ -441,7 +467,8 @@ class ChatFragment : Fragment() {
             // Save open editors first so the AI works on what is on disk and nothing stale overwrites its fix later.
             (activity as? com.tom.rv2ide.interfaces.IEditorHandler)?.saveAll(notify = false, requestSync = false)
             val prompt = BuildErrors.prompt(
-                snapshot, BuildFixLoop.note(attempt, userNote))
+                snapshot, BuildFixLoop.note(attempt, userNote),
+                root = userRootProject.takeIf { it.isNotBlank() }?.let { java.io.File(it) })
             aiRequestHandler.execute(prompt, allowEdits = true) { outcome ->
                 val label = if (attempt > 1) "attempt $attempt" else "attempt 1"
                 record(modeNames[5], listOf(label, userNote.trim()).filter { it.isNotEmpty() }.joinToString(" · "), outcome)

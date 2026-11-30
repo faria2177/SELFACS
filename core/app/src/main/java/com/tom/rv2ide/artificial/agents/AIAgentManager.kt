@@ -173,7 +173,18 @@ class AIAgentManager(private val context: Context) {
                 val root = currentProjectRoot?.canonicalFile
                 val previousFileStates = if (allowEdits && root != null) withContext(Dispatchers.IO) { EditPlan.snapshot(root) } else emptyMap()
 
-                val basePrompt = if (allowEdits) userRequest else "READ-ONLY MODE: do not use FILE_TO_MODIFY; answer only with analysis.\n\n$userRequest"
+                // SELFACS: tell the AI what this on-device IDE and project actually use, so code builds here.
+                val environment = root?.let {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            com.tom.rv2ide.artificial.agentic.IdeEnvironment.prompt(
+                                com.tom.rv2ide.artificial.agentic.IdeEnvironment.detect(
+                                    it, com.tom.rv2ide.utils.Environment.JAVA_HOME, com.tom.rv2ide.utils.Environment.ANDROID_HOME))
+                        }.getOrNull()
+                    }
+                }
+                val request = if (environment != null) "$userRequest\n\n$environment" else userRequest
+                val basePrompt = if (allowEdits) request else "READ-ONLY MODE: do not use FILE_TO_MODIFY; answer only with analysis.\n\n$request"
                 val result = runAgentLoop(basePrompt, root, callback)
 
                 result.fold(

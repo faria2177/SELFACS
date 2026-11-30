@@ -1305,9 +1305,24 @@ override fun onApplySystemBarInsets(insets: Insets) {
     invalidateOptionsMenu()
   }
 
+  /** SELFACS floating AI panel over the editor. */
+  var aiDock: EditorAiDock? = null
+    private set
+
+  /** After a failed build: one tap opens the AI panel and starts a deep build-error fix. */
+  fun offerAiFix() {
+    com.google.android.material.snackbar.Snackbar
+        .make(content.realContainer, "Build failed", com.google.android.material.snackbar.Snackbar.LENGTH_LONG)
+        .setAction("Fix with AI") {
+          aiDock?.show()
+          com.tom.rv2ide.artificial.agentic.AiFixRequests.request()
+        }
+        .show()
+  }
+
   private fun setupViews() {
     // SELFACS: AI agent as a floating button + bottom panel over the editor.
-    EditorAiDock(this, content.realContainer, R.id.bottom_sheet).install()
+    aiDock = EditorAiDock(this, content.realContainer, R.id.bottom_sheet).also { it.install() }
     editorViewModel._isBuildInProgress.observe(this) { onBuildStatusChanged() }
     editorViewModel._isInitializing.observe(this) { onBuildStatusChanged() }
     editorViewModel._statusText.observe(this) { content.bottomSheet.setStatus(it.first, it.second) }

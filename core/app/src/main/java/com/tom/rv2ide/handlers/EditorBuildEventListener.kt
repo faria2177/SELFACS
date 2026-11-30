@@ -124,7 +124,8 @@ class EditorBuildEventListener : GradleBuildService.EventListener {
   override fun onBuildFailed(tasks: List<String?>) {
     com.tom.rv2ide.artificial.agentic.BuildLogCapture.finish(false)
     checkActivity("onBuildFailed") ?: return
-    activity.appendBuildOutput("💡 SELFACS AI: open the AI panel and choose the task mode \"Fix last build error\" to get a reviewed fix.")
+    activity.appendBuildOutput("💡 SELFACS AI: tap \"Fix with AI\" (or choose \"Fix last build error\" in the AI panel) for a deep analysis and a reviewed fix.")
+    activity.runOnUiThread { runCatching { activity.offerAiFix() } }
 
     analyzeCurrentFile()
 
